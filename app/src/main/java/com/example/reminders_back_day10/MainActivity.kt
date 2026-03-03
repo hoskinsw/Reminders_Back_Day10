@@ -1,6 +1,7 @@
 package com.example.reminders_back_day10
 
 import android.Manifest
+import android.R.attr.onClick
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -33,12 +34,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        createNotificationChannel()
+
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     ScheduleAndExitScreen()
                 }
             }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "reminder_channel",
+                "Reminders",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(channel)
         }
     }
 }
@@ -51,7 +67,27 @@ fun ScheduleAndExitScreen() {
     var inputText by remember { mutableStateOf("") }
     var showExitDialog by remember { mutableStateOf(false) }
 
-    //Add stuff here
+    BackHandler(enabled = true) {
+        showExitDialog = true
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted)
+        {
+            scheduleNotification(context, inputText)
+        }
+        else
+        {
+            Toast.makeText(
+                context,
+                "Notification permission denied",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -68,7 +104,20 @@ fun ScheduleAndExitScreen() {
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(onClick = {
+            if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val isGranted = ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
 
+                if (isGranted) {
+                    scheduleNotification(context, inputText)
+                }
+                else
+                {
+                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+
+                }
+            }
         }) {
             Text("Remind me in 5 seconds")
         }
@@ -79,5 +128,84 @@ fun ScheduleAndExitScreen() {
             color = MaterialTheme.colorScheme.secondary
         )
     }
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Exit App")},
+            confirmButton = {
+                TextButton(onClick = { activity?.finish() }) {
+                    Text("Exit", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
+
+fun scheduleNotification(context: Context, message: String) {
+    val intent = Intent(context, ReminderReceiver::class.java).apply {
+        putExtra("message_extra", message.ifBlank{ "Reminder of something" })
+    }
+
+    val pendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        intent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val triggerTime = System.currentTimeMillis() + 5000
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    alarmManager.setAndAllowWhileIdle(
+        AlarmManager.RTC_WAKEUP,
+        triggerTime,
+        pendingIntent
+    )
+    Toast.makeText(
+        context,
+        "Reminder Scheduled!",
+        Toast.LENGTH_SHORT
+    ).show()
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val message = intent.getStringExtra("message_extra")
+
+        val notification = NotificationCompat.Builder(context, "reminder_channel")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Reminder")
+            .setContentText(message)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.notify(System.currentTimeMillis().toInt(), notification)
+    }
+
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
